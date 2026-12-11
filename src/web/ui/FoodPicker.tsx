@@ -3,6 +3,7 @@
 
 import { useMemo, useState } from 'react';
 import { lastUsed } from '../../core/ops.ts';
+import { foodMatches, searchWords } from '../../core/search.ts';
 import type { Food } from '../../core/types.ts';
 import type { WithId } from '../../core/macros.ts';
 import { num, useStore } from '../util.ts';
@@ -15,14 +16,12 @@ export function useFoodSearch(query: string, sort: Sort, opts: { includeRecipes?
   const v = s.getVersion();
   const used = useMemo(() => lastUsed(s.list('diary')), [v]);
   return useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const words = q.split(/\s+/).filter(Boolean);
+    const words = searchWords(query);
     const list = s.list('foods').filter((f) => {
       if (f.source === 'import') return false; // hidden, as in the old app
       if (f.replacedBy) return false; // an older version, kept for past days
       if (f.source === 'recipe' && opts.includeRecipes === false) return false;
-      const hay = `${f.name} ${f.brand ?? ''} ${f.barcode ?? ''}`.toLowerCase();
-      return words.every((w) => hay.includes(w));
+      return foodMatches(f, words);
     });
     const byName = (a: WithId<Food>, b: WithId<Food>) => a.name.localeCompare(b.name);
     if (sort === 'az') return list.sort(byName);

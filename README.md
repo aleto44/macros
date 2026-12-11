@@ -27,6 +27,12 @@ pairs once with a one-time code (`pairing-code` on the server).
 TypeScript runs directly on Node 24 (type stripping), so there is no build step for the server.
 Write only erasable TypeScript: no `enum`, no `namespace`, no constructor parameter properties.
 
+## Food search
+
+Search (`src/core/search.ts`) ignores case, accents, spaces and punctuation, and needs every word
+somewhere in the name, brand or barcode: "chick fil a", "chickfila" and "chick-fil-a" all find
+"Chick-fil-A", and "mcdonalds" finds "McDonald's".
+
 ## Food versions
 
 Diary entries store a food and an amount, and days are totalled from the food's current numbers. So
