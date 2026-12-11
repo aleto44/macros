@@ -402,5 +402,12 @@ code { background: var(--raised); padding: 1px 5px; border-radius: 4px; font-siz
 .ai-near-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ai-near button { padding: 8px 16px; font-size: 14px; border-radius: 10px; flex-shrink: 0; }
 button.link.left { align-self: flex-start; padding: 4px 0; text-align: left; }
-.ai-total { font-size: 14px; color: var(--muted); margin: 0 0 12px; }
-.ai-total b { color: var(--text); margin-right: 6px; }
+/* Pinned to the bottom of the sheet while the cards scroll: the meal's totals and the Add button. */
+.ai-footer { position: sticky; bottom: -22px; margin: 0 -22px -22px; padding: 12px 22px 22px; background: #121212; border-top: 1px solid var(--border); z-index: 1; display: flex; flex-direction: column; gap: 12px; }
+.ai-total { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.ai-total-head { display: flex; align-items: baseline; justify-content: space-between; }
+.ai-total-kcal { color: var(--green); font-size: 22px; }
+.ai-total-macros { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); }
+.ai-total-macros b { color: var(--text); }
+.ai-total .text { color: var(--text); }
+.ai-total-warn { color: var(--orange); font-size: 13px; }

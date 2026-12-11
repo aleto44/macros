@@ -13,12 +13,12 @@
 
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { scaled, type Macros } from '../../core/macros.ts';
+import { add as addMacros, dayTotals, scaled, ZERO, type Macros } from '../../core/macros.ts';
 import { addMeal, foodHasHistory, localToday } from '../../core/ops.ts';
 import type { Food } from '../../core/types.ts';
 import type { EstimateItem, ItemKind, ItemMacros } from '../api.ts';
 import { store } from '../store.ts';
-import { longDate, num, parsePositive, useStore } from '../util.ts';
+import { longDate, num, parsePositive, useSettings, useStore } from '../util.ts';
 import { FoodForm } from './FoodForm.tsx';
 import { FoodList, SearchBar, useFoodSearch } from './FoodPicker.tsx';
 import { FloatField, Sheet } from './Sheet.tsx';
@@ -71,11 +71,12 @@ export function AiReview(props: { items: EstimateItem[]; note: string; model: st
   const update = (key: number, change: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...change } : r)));
   const amounts = rows.map((r) => parsePositive(r.amount));
   const foodOf = (r: Row) => r.food ?? store.get('foods', r.foodId!);
-  let total: Macros = { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 };
+  let total = ZERO;
   rows.forEach((r, i) => {
     const f = foodOf(r);
-    if (f) { const m = scaled(f, amounts[i] ?? 0); for (const k of MACROS) total = { ...total, [k]: total[k] + m[k] }; }
+    if (f && amounts[i] !== null) total = addMacros(total, scaled(f, amounts[i]!));
   });
+  const missing = rows.filter((r, i) => amounts[i] === null || !foodOf(r)).length;
   const ready = rows.length > 0 && amounts.every((a) => a !== null) && rows.every((r) => foodOf(r));
 
   const add = () => {
@@ -126,10 +127,12 @@ export function AiReview(props: { items: EstimateItem[]; note: string; model: st
         ))}
         {rows.length === 0 && <p className="empty">Nothing left to add.</p>}
       </div>
-      {rows.length > 1 && <p className="ai-total"><b>Total</b> {line(total)}</p>}
-      <button className="wide" disabled={!ready} onClick={add}>
-        Add {rows.length === 1 ? 'it' : `${rows.length} items`} to {longDate(props.date)}
-      </button>
+      <div className="ai-footer">
+        {rows.length > 0 && <MealTotal total={total} count={rows.length} missing={missing} date={props.date} />}
+        <button className="wide" disabled={!ready} onClick={add}>
+          Add {rows.length === 1 ? 'it' : `${rows.length} items`} to {longDate(props.date)}
+        </button>
+      </div>
 
       {editRow && createPortal(
         <FoodForm
@@ -161,6 +164,47 @@ export function AiReview(props: { items: EstimateItem[]; note: string; model: st
           }}
         />,
         document.body,
+      )}
+    </div>
+  );
+}
+
+/**
+ * What Add will put in the diary, as a sanity check: the meal's calories and macros, and the day's
+ * calories after adding it against the goal. Follows every change on the cards (amounts, numbers,
+ * matches, removals); an item without a valid amount isn't counted, and says so.
+ */
+function MealTotal(props: { total: Macros; count: number; missing: number; date: string }) {
+  const s = useStore();
+  const goals = useSettings().goals;
+  const day = dayTotals(props.date, {
+    foods: new Map(s.list('foods').map((f) => [f.id, f])),
+    diary: s.list('diary'),
+    recurring: s.list('recurring'),
+    overrides: s.list('overrides'),
+  });
+  const t = props.total;
+  const after = day.calories + t.calories;
+  return (
+    <div className="ai-total">
+      <div className="ai-total-head">
+        <span className="ai-label">{props.count === 1 ? 'Adding' : `Adding ${props.count} items`}</span>
+        <b className="ai-total-kcal">{Math.round(t.calories)} kcal</b>
+      </div>
+      <div className="ai-total-macros">
+        <span><b>{num(t.protein, 1)}g</b> protein</span>
+        <span><b>{num(t.carbs, 1)}g</b> carbs</span>
+        <span><b>{num(t.fat, 1)}g</b> fat</span>
+        <span><b>{num(t.fiber, 1)}g</b> fiber</span>
+      </div>
+      {props.missing > 0 && (
+        <span className="ai-total-warn">{props.missing === 1 ? '1 item has' : `${props.missing} items have`} no amount, not counted.</span>
+      )}
+      {goals.calories > 0 && (
+        <span className="muted small">
+          Day after adding: <b className="text">{Math.round(after)}</b> / {Math.round(goals.calories)} kcal
+          {' '}({Math.round(day.calories)} logged so far)
+        </span>
       )}
     </div>
   );

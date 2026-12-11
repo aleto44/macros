@@ -59,6 +59,10 @@ Each card keeps the food's serving ("In your foods · per 100 g") apart from wha
 150 g"). Any item can be edited, matched to another saved food, or removed. Nothing is saved until
 **Add**, which saves the foods and adds every item at once (`addMeal` in `ops.ts`).
 
+Pinned above **Add**, the meal's total calories and macros, and the day's calories after adding it
+against the goal, as a sanity check. They follow every change on the cards; an item without a valid
+amount isn't counted, and says so.
+
 ## How sync works
 
 - Every record is `{ table, id, updatedAt, deleted, data }`. New ids are random UUIDs, made on the
