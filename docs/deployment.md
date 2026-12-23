@@ -1,31 +1,22 @@
 # Deployment: main is what runs
 
 What runs on laptop-server is always the newest commit on `main` on GitHub. Push to `main` and the
-server deploys it within a minute. The setup is copied from Chess Coach's.
+server deploys it within a minute or two.
 
-## On the server
+A deploy script shared by all the apps on the server (it lives there, not here) checks GitHub every
+minute. When `origin/main` moved, it:
 
-`/srv/services/macros`:
+1. builds the commit into a new image while the old container keeps serving. The build type-checks
+   and runs the tests, so a commit that fails either never goes live.
+2. copies the database, installs `deploy/docker-compose.yml` and switches containers.
+3. checks that the new version is healthy and that no data went missing. If not, the old version
+   comes back by itself, and the reason goes to the owner's phone.
 
-| Path | What it is |
-| --- | --- |
-| `repo/` | Fetch-only clone the deploys build from. |
-| `src/` | The deployed commit's files. Replaced on every deploy; never edit it. |
-| `.env` | What's deployed: commit, subject, time, `ui` hash. |
-| `state/` | `deployed`, `failed`, `hold`, `build.log`, and the lock. |
-| `data/` | `macros.db`. Untouched by deploys. |
+In `/srv/services/macros`: `.env` (what's deployed: commit, subject, time, `ui` hash), `state/` (the deploy's
+notes and `build.log`), `repo/` (the clone it builds from) and `data/` (`macros.db`).
 
-`macros-deploy.timer` runs `macros-deploy auto` every minute (`deploy/auto-deploy.sh` and
-`deploy/systemd/`; a deploy installs newer copies of both). When `origin/main` moved, it builds the
-commit into a new image while the old container keeps serving (the build type-checks and runs the
-tests, so a commit that fails either never goes live), swaps containers, and waits for the health
-check. If the new one isn't healthy, the previous image comes back. A failure is kept in
-`state/failed` and server-watch alerts on it (`macros_deploy`).
-
-- `macros-deploy now`: deploy `main` right away.
-- `macros-deploy status`: what's deployed, what's on `main`, failures and holds.
-- `macros-deploy rollback`: back to the image before the last deploy, until the next commit.
-- `macros-deploy hold [why]` / `release`: pause or resume automatic deploys.
+On the server: `macros-deploy now` (don't wait for the timer), `status`, `rollback`, `hold [why]` / `release`,
+and `app-deploy macros check` to run the build's checks on uncommitted work.
 
 `GET /api/version` (no sign-in) says what's deployed.
 
@@ -52,4 +43,4 @@ goes in as a stream-json message, so a meal photo (shrunk to 1568 px JPEG on the
 with it as an image block; the answer is the last line of the stream-json output. It signs in
 with the Claude subscription's long-lived token: `CLAUDE_CODE_OAUTH_TOKEN` in `/etc/claude-token.env`
 on the server (root:alex 640), which `docker-compose.yml` loads if it exists. The token comes from
-`claude setup-token` and lasts about a year; `/srv/README.md` ("Claude token") says how to renew it.
+`claude setup-token` and lasts about a year; `/srv/docs/claude.md` says how to renew it.

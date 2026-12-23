@@ -1,6 +1,5 @@
 # syntax=docker/dockerfile:1
-# Macros' image (docs/deployment.md). Built on laptop-server by deploy/auto-deploy.sh from the commit
-# on main it deploys.
+# Macros' image (docs/deployment.md). Built on laptop-server from the commit on main it deploys.
 
 # 0. The server's own packages only. Cached until package-lock.json changes, so deploys never have
 #    to delete the build tools (`npm prune` took ~40 s of every deploy on this disk).

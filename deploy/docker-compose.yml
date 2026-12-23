@@ -1,25 +1,21 @@
-# Macros on laptop-server (/srv/services/macros). Deployed by deploy/auto-deploy.sh from main, which
-# puts the commit's source in ./src and its version in ./.env (docs/deployment.md).
+# Macros on laptop-server (/srv/services/macros). A deploy builds the image, installs this file and puts the
+# version in ./.env (docs/deployment.md).
 #
 # Devices open https://laptop-server.tail3adf5e.ts.net:9443 (tailscale serve on the host, 9443 ->
 # 127.0.0.1:8775). The port is published on localhost only, so that's the only way in.
 services:
   macros:
-    build:
-      context: ./src
-      dockerfile: deploy/Dockerfile
-      args:
-        MACROS_UI: ${MACROS_UI:-dev}
     image: macros:local
     container_name: macros
     restart: unless-stopped
+    init: true   # so it stops at once, not after Docker's 10-second wait
     ports:
       - 127.0.0.1:8775:8775
     volumes:
       # macros.db: every record, paired devices, pairing codes.
       - ./data:/data
     # The Claude subscription's long-lived token for AI entries (CLAUDE_CODE_OAUTH_TOKEN=...), shared
-    # by the server's apps: root:alex 640, made with `claude setup-token` (/srv/README.md, "Claude token").
+    # by the server's apps: root:alex 640, made with `claude setup-token` (/srv/docs/claude.md).
     env_file:
       - path: /etc/claude-token.env
         required: false
