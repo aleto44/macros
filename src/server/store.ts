@@ -4,9 +4,13 @@
 // Sync model: each stored change gets the next `seq`. A client pulls "everything after seq N" and
 // remembers the last seq it saw. Pushes are last-write-wins on the client's `updatedAt`: an older
 // change than what's stored is not applied, and the stored version is sent back instead.
+//
+// Epoch: this database's identity. A backup gets its own, so a database put back from one tells devices it isn't the
+// one they synced with. They then send everything they have again (web/sync.ts), which brings back what's newer
+// than the backup.
 
 import { DatabaseSync } from 'node:sqlite';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Row, TableName } from '../core/types.ts';
 
 const SCHEMA = `
@@ -30,6 +34,7 @@ CREATE TABLE IF NOT EXISTS pairing_codes (
   code       TEXT PRIMARY KEY,
   expires_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
 interface RecordRow {
@@ -70,6 +75,20 @@ export class Store {
     this.db = new DatabaseSync(path);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     this.db.exec(SCHEMA);
+    if (!this.epoch) this.db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('epoch', ?)").run(randomUUID());
+  }
+
+  get epoch(): string {
+    return (this.db.prepare("SELECT value FROM meta WHERE key = 'epoch'").get() as { value: string } | undefined)?.value ?? '';
+  }
+
+  /**
+   * A device that synced with this very database, but further than it goes: this is an older copy of it that kept its
+   * identity (`app-deploy macros rollback --with-data`). A new identity makes every device send everything again.
+   */
+  noticeOlderCopy(epoch: unknown, since: number): void {
+    if (epoch !== this.epoch) return;
+    if (since > (this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS s FROM records').get() as { s: number }).s) setEpoch(this.db);
   }
 
   close(): void {
@@ -142,9 +161,12 @@ export class Store {
     return Object.fromEntries(rows.map((r) => [r.tbl, r.n]));
   }
 
-  /** A consistent copy of the database while it's in use (for the snapshot's pre()). */
+  /** A consistent copy of the database while it's in use (for the snapshot's pre()), with its own epoch. */
   backup(path: string): void {
     this.db.exec(`VACUUM INTO '${path.replaceAll("'", "''")}'`);
+    const copy = new DatabaseSync(path);
+    setEpoch(copy);
+    copy.close();
   }
 
   // ── Clients ──────────────────────────────────────────────────────────────
@@ -206,6 +228,10 @@ export class Store {
       last_seen: number | null;
     }[]).map((c) => ({ id: c.id, name: c.name, createdAt: c.created_at, lastSeen: c.last_seen }));
   }
+}
+
+function setEpoch(db: DatabaseSync): void {
+  db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('epoch', ?)").run(randomUUID());
 }
 
 function hashToken(token: string): string {

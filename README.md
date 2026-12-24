@@ -24,6 +24,10 @@ looking up a barcode that isn't in your foods yet and AI entries. Changes wait i
 and go out when the server is reachable; the badge at the top shows what's waiting. Each device
 pairs once with a one-time code (`pairing-code` on the server).
 
+If the server's database is put back from a backup, nothing entered since is lost: each database has an identity
+(`epoch`), a backup gets its own, and a device that meets another one than it knows sends everything it has again. The
+newest version of each record wins. Both halves of the sync are tested together in `test/client-sync.test.ts`.
+
 TypeScript runs directly on Node 24 (type stripping), so there is no build step for the server.
 Write only erasable TypeScript: no `enum`, no `namespace`, no constructor parameter properties.
 

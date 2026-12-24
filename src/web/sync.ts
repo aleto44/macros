@@ -12,6 +12,7 @@ export const OFFLINE = 'Offline';
 export const UNREACHABLE = "Can't reach the server";
 
 interface SyncReply {
+  epoch?: string;
   cursor: number;
   more: boolean;
   rows: Row[];
@@ -73,14 +74,19 @@ async function round(): Promise<void> {
     const res = await fetch('/api/sync', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${store.meta.token}` },
-      body: JSON.stringify({ since: store.meta.cursor, changes }),
+      body: JSON.stringify({ since: store.meta.cursor, epoch: store.meta.epoch, changes }),
     });
     if (res.status === 401) throw new Error('This device is no longer paired. Pair it again in Settings.');
     if (!res.ok) throw new Error(`Server answered ${res.status}`);
     const reply = (await res.json()) as SyncReply;
     await store.applyRemote(reply.rows);
+    if (reply.epoch && store.meta.epoch && reply.epoch !== store.meta.epoch) {
+      console.warn("the server's data was put back from a backup; sending everything again");
+      await store.sendAllAgain(reply.epoch);
+      continue;
+    }
     await store.ackPushed(changes);
-    const patch: Parameters<typeof store.setMeta>[0] = { cursor: reply.cursor };
+    const patch: Parameters<typeof store.setMeta>[0] = { cursor: reply.cursor, epoch: reply.epoch ?? store.meta.epoch };
     if (reply.rejected.length) {
       patch.rejected = store.meta.rejected + reply.rejected.length;
       patch.rejectedReason = reply.rejected[reply.rejected.length - 1].reason;

@@ -14,6 +14,8 @@ export interface Meta {
   token: string | null;
   deviceName: string;
   cursor: number;
+  /** The server database the cursor belongs to; null until the first sync that names it. */
+  epoch: string | null;
   lastSync: number | null;
   lastError: string | null;
   /** Changes the server refused (invalid), with the last reason. */
@@ -22,7 +24,7 @@ export interface Meta {
 }
 
 const DEFAULT_META: Meta = {
-  token: null, deviceName: '', cursor: 0, lastSync: null, lastError: null, rejected: 0, rejectedReason: null,
+  token: null, deviceName: '', cursor: 0, epoch: null, lastSync: null, lastError: null, rejected: 0, rejectedReason: null,
 };
 
 const key = (table: string, id: string) => `${table}/${id}`;
@@ -170,6 +172,23 @@ export class LocalStore implements Snapshot {
     }
     await tx.done;
     this.bump();
+  }
+
+  /**
+   * The server's database isn't the one this device synced with: it was put back from a backup. Queues every record
+   * here, deleted ones too, and starts over at its beginning. The newest version of each record wins there, so what it
+   * already has does no harm.
+   */
+  async sendAllAgain(epoch: string): Promise<void> {
+    const rows = this.allRows();
+    for (const r of rows) this.outbox.set(key(r.table, r.id), r);
+    this.meta = { ...this.meta, epoch, cursor: 0 };
+    this.bump();
+    // All or nothing: with the new epoch saved but not the queue, the rest would never go out.
+    const tx = this.db.transaction(['outbox', 'meta'], 'readwrite');
+    for (const r of rows) tx.objectStore('outbox').put(r, key(r.table, r.id));
+    tx.objectStore('meta').put(this.meta, 'meta');
+    await tx.done;
   }
 
   async setMeta(patch: Partial<Meta>): Promise<void> {

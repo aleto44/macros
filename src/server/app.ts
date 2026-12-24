@@ -59,13 +59,14 @@ export function createApp(store: Store, opts: AppOptions = {}): Hono<Env> {
 
   /**
    * One sync round: push the client's outbox, then pull what changed since its cursor.
-   * Body: { since: number, changes: Row[] }.
-   * Reply: { cursor, more, rows, rejected: [{ id, table, reason }] }. `rows` includes stored
+   * Body: { since: number, epoch: string | null, changes: Row[] }.
+   * Reply: { epoch, cursor, more, rows, rejected: [{ id, table, reason }] }. `epoch` is the database's identity
+   * (store.ts): when it isn't the one the client knows, the client sends all its records again. `rows` includes stored
    * versions that won over a pushed change (they're newer); the client just upserts all of them.
    * When `more` is true, the client calls again with the new cursor (and no changes).
    */
   app.post('/api/sync', async (c) => {
-    let body: { since?: unknown; changes?: unknown };
+    let body: { since?: unknown; epoch?: unknown; changes?: unknown };
     try {
       body = await c.req.json();
     } catch {
@@ -82,12 +83,13 @@ export function createApp(store: Store, opts: AppOptions = {}): Hono<Env> {
       if (reason) rejected.push({ id: (ch as Row)?.id, table: (ch as Row)?.table, reason });
       else valid.push(ch as Row);
     }
+    store.noticeOlderCopy(body.epoch, since);
     const { stale } = store.apply(valid);
     const pulled = store.pull(since);
     // A stored version that beat a pushed change may be older than the cursor; send it anyway.
     const have = new Set(pulled.rows.map((r) => `${r.table}/${r.id}`));
     const rows = pulled.rows.concat(stale.filter((r) => !have.has(`${r.table}/${r.id}`)));
-    return c.json({ cursor: pulled.cursor, more: pulled.more, rows, rejected });
+    return c.json({ epoch: store.epoch, cursor: pulled.cursor, more: pulled.more, rows, rejected });
   });
 
   /**
