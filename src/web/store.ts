@@ -177,18 +177,28 @@ export class LocalStore implements Snapshot {
   /**
    * The server's database isn't the one this device synced with: it was put back from a backup. Queues every record
    * here, deleted ones too, and starts over at its beginning. The newest version of each record wins there, so what it
-   * already has does no harm.
+   * already has does no harm. Another window of the app may have saved newer ones than this window knows: those count.
    */
   async sendAllAgain(epoch: string): Promise<void> {
-    const rows = this.allRows();
-    for (const r of rows) this.outbox.set(key(r.table, r.id), r);
+    // All or nothing: with the new epoch saved but not the queue, the rest would never go out.
+    const tx = this.db.transaction(['records', 'outbox', 'meta'], 'readwrite');
+    const saved = (await Promise.all([tx.objectStore('records').getAll(), tx.objectStore('outbox').getAll()])).flat() as Row[];
+    const newest = new Map<string, Row>();
+    for (const r of [...this.outbox.values(), ...this.allRows(), ...saved]) {
+      const k = key(r.table, r.id);
+      if (this.tables.has(r.table) && !(newest.get(k)?.updatedAt! >= r.updatedAt)) newest.set(k, r);
+    }
+    const puts = [...newest].flatMap(([k, r]) => [tx.objectStore('records').put(r, k), tx.objectStore('outbox').put(r, k)]);
+    puts.push(tx.objectStore('meta').put({ ...this.meta, epoch, cursor: 0 }, 'meta'));
+    await Promise.all([...puts, tx.done]);
+    for (const [k, r] of newest) {
+      const now = this.tables.get(r.table)!.get(r.id); // maybe changed again meanwhile: then that's queued already
+      if (now && now.updatedAt > r.updatedAt) continue;
+      this.tables.get(r.table)!.set(r.id, r);
+      this.outbox.set(k, r);
+    }
     this.meta = { ...this.meta, epoch, cursor: 0 };
     this.bump();
-    // All or nothing: with the new epoch saved but not the queue, the rest would never go out.
-    const tx = this.db.transaction(['outbox', 'meta'], 'readwrite');
-    for (const r of rows) tx.objectStore('outbox').put(r, key(r.table, r.id));
-    tx.objectStore('meta').put(this.meta, 'meta');
-    await tx.done;
   }
 
   async setMeta(patch: Partial<Meta>): Promise<void> {

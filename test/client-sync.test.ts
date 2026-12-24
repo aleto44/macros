@@ -271,3 +271,72 @@ test('a backup has its own identity; the database keeps the one it had', async (
   await s.tablet([], 99);
   assert.equal(s.server.epoch, mine);
 });
+
+test('with a second window open that knows less, what the other one saved goes out too', async (t) => {
+  const s = await setup(t);
+  await weigh('a', 1);
+  await synced();
+  const backup = join(s.dir, 'backup.db');
+  s.server.backup(backup);
+  // The other window: one entry already sent, one change still waiting. This one hears of neither.
+  const other = new LocalStore();
+  await other.open(`phone-${n}`);
+  await other.commit([{ table: 'weights', id: 'lunch', data: { date: '2026-01-02', value: 7, unit: 'lb' } }]);
+  const sent = [...other.outbox.values()];
+  await s.tablet(sent);
+  await other.ackPushed(sent);
+  await other.commit([{ table: 'weights', id: 'a', data: { date: '2026-01-02', value: 5, unit: 'lb' } }]);
+  s.replace(backup);
+  await synced();
+  assert.deepEqual([onServer(s.server), onPhone()], [{ a: 5, lunch: 7 }, { a: 5, lunch: 7 }]);
+});
+
+test('an entry made while everything is being queued again', async (t) => {
+  const s = await setup(t);
+  await many(0, 300);
+  await synced();
+  const backup = join(s.dir, 'backup.db');
+  s.server.backup(backup);
+  await weigh('w1', 5);
+  await synced();
+  s.replace(backup);
+  const real = phone.sendAllAgain.bind(phone);
+  phone.sendAllAgain = async (epoch) => {
+    const busy = real(epoch);
+    await weigh('w1', 6);
+    await weigh('late', 7);
+    await busy;
+  };
+  t.after(() => { delete (phone as Partial<LocalStore>).sendAllAgain; });
+  await synced();
+  await synced();
+  assert.deepEqual([onServer(s.server).w1, onServer(s.server).late], [6, 7]);
+  assert.deepEqual(onServer(s.server), onPhone());
+});
+
+test('no room to queue it all: nothing is forgotten, and it works later', async (t) => {
+  const s = await setup(t);
+  await weigh('a', 1);
+  await synced();
+  const backup = join(s.dir, 'backup.db');
+  s.server.backup(backup);
+  await weigh('b', 2);
+  await synced();
+  const epoch = phone.meta.epoch;
+  s.replace(backup);
+  const put = IDBObjectStore.prototype.put;
+  t.after(() => { IDBObjectStore.prototype.put = put; });
+  IDBObjectStore.prototype.put = function (value, k) {
+    const r = put.call(this, value, k);
+    if ((value as { epoch?: string }).epoch && (value as { epoch?: string }).epoch !== epoch) this.transaction.abort();
+    return r;
+  };
+  await syncNow();
+  assert.notEqual(phone.meta.lastError, null);
+  IDBObjectStore.prototype.put = put;
+  const reopened = new LocalStore();
+  await reopened.open(`phone-${n}`);
+  assert.equal(reopened.meta.epoch, epoch);
+  await synced();
+  assert.deepEqual(onServer(s.server), { a: 1, b: 2 });
+});

@@ -79,12 +79,12 @@ async function round(): Promise<void> {
     if (res.status === 401) throw new Error('This device is no longer paired. Pair it again in Settings.');
     if (!res.ok) throw new Error(`Server answered ${res.status}`);
     const reply = (await res.json()) as SyncReply;
-    await store.applyRemote(reply.rows);
     if (reply.epoch && store.meta.epoch && reply.epoch !== store.meta.epoch) {
       console.warn("the server's data was put back from a backup; sending everything again");
       await store.sendAllAgain(reply.epoch);
       continue;
     }
+    await store.applyRemote(reply.rows);
     await store.ackPushed(changes);
     const patch: Parameters<typeof store.setMeta>[0] = { cursor: reply.cursor, epoch: reply.epoch ?? store.meta.epoch };
     if (reply.rejected.length) {
